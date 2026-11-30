@@ -242,7 +242,7 @@ extension UsageStore {
             case .notFound:
                 liveMessage = "Can't find a Claude Code login on this Mac. Sign in with Claude Code first."
             case .malformed:
-                liveMessage = "Found the Claude Code login but couldn't read it."
+                liveMessage = "Found Claude Code logins, but none of them hold a usable token. Run claude once to refresh it."
             }
         } catch let error as UsageAPIError {
             switch error {

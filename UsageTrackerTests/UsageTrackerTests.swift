@@ -361,6 +361,34 @@ final class CredentialAndFormatTests: XCTestCase {
         XCTAssertFalse(creds.isExpired(now: Date(timeIntervalSince1970: 1_700_000_000)))
     }
 
+    func testFindsEveryClaudeCodeKeychainEntry() {
+        let dump = """
+            "svce"<blob>="Claude Safe Storage"
+            "svce"<blob>="Claude Code-credentials-bfeaef1a"
+            "svce"<blob>="Claude Code-credentials-90f35c87"
+            "svce"<blob>="Claude Code-write-check"
+            "svce"<blob>="Claude Code-credentials"
+            "svce"<blob>="Claude Code-credentials-bfeaef1a"
+        """
+        XCTAssertEqual(CredentialStore.serviceNames(fromDump: dump),
+                       ["Claude Code-credentials", "Claude Code-credentials-bfeaef1a", "Claude Code-credentials-90f35c87"])
+        XCTAssertEqual(CredentialStore.serviceNames(fromDump: ""), ["Claude Code-credentials"])
+    }
+
+    func testPicksFreshestUsableLogin() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func creds(_ token: String, expiresIn: TimeInterval, scopes: [String] = ["user:inference", "user:profile"]) -> ClaudeCredentials {
+            ClaudeCredentials(accessToken: token, expiresAt: now.addingTimeInterval(expiresIn), scopes: scopes, subscriptionType: "max")
+        }
+        let stale = creds("stale", expiresIn: -3_600)
+        let soon = creds("soon", expiresIn: 600)
+        let later = creds("later", expiresIn: 7_200)
+        let noProfile = creds("setup-token", expiresIn: 99_999, scopes: ["user:inference"])
+        XCTAssertEqual(CredentialStore.best([stale, soon, later, noProfile], now: now)?.accessToken, "later")
+        XCTAssertEqual(CredentialStore.best([stale, noProfile], now: now)?.accessToken, "stale")
+        XCTAssertNil(CredentialStore.best([], now: now))
+    }
+
     func testRejectsCredentialsWithoutToken() {
         XCTAssertThrowsError(try CredentialStore.parse(Data("{\"claudeAiOauth\":{}}".utf8)))
     }
