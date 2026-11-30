@@ -8,6 +8,13 @@ struct UsageLimit: Identifiable, Equatable {
     let resetsAt: Date?
     /// Length of the limit window, when we know it.
     let window: TimeInterval?
+
+    /// Readings pulled from log files go stale. Once the reset time has passed, the window
+    /// has rolled over, so the honest reading is zero with nothing running.
+    func normalized(at now: Date) -> UsageLimit {
+        guard let resetsAt, resetsAt <= now else { return self }
+        return UsageLimit(id: id, title: title, utilization: 0, resetsAt: nil, window: window)
+    }
 }
 
 struct ExtraUsage: Equatable {

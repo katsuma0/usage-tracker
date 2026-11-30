@@ -1,50 +1,50 @@
 import AppKit
-import ServiceManagement
 import SwiftUI
 
 struct DashboardView: View {
     @EnvironmentObject private var store: UsageStore
-    @State private var range: UsageStore.TokenRange = .session
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var showingSettings = false
+    @State private var range: TokenRange = .fiveHours
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            header
-            if let message = store.errorMessage {
-                Text(message)
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
+        Group {
+            if showingSettings {
+                SettingsView(close: { showingSettings = false })
+            } else {
+                dashboard
             }
-            if let snapshot = store.snapshot {
-                ForEach(snapshot.limits) { limit in
-                    LimitCard(limit: limit, pace: store.pace(for: limit), now: store.now)
-                }
-                if let extra = snapshot.extra, extra.isEnabled {
-                    extraUsage(extra)
-                }
-            } else if store.errorMessage == nil {
-                Text("Checking your limits...")
+        }
+        .padding(16)
+        .frame(width: 380)
+    }
+
+    private var dashboard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            if store.providers.isEmpty {
+                Text(store.hasLoaded
+                     ? "Every tool is switched off. Turn one on in Settings."
+                     : "Reading your usage...")
+                    .font(.callout)
                     .foregroundStyle(.secondary)
+            }
+            if store.showsSampleData {
+                Text("Sample data. Turn it off in Settings to see your own numbers.")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+            ForEach(store.providers) { state in
+                ProviderSection(state: state)
             }
             Divider()
             TokenSection(range: $range, summary: store.summary(range))
-            Divider()
-            footer
         }
-        .padding(16)
-        .frame(width: 360)
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Claude usage")
-                    .font(.headline)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+        HStack(alignment: .center) {
+            Text("AI usage")
+                .font(.headline)
             Spacer()
             Button {
                 Task { await store.refresh(force: true) }
@@ -54,64 +54,57 @@ struct DashboardView: View {
             .buttonStyle(.borderless)
             .disabled(store.isRefreshing)
             .help("Refresh now")
-        }
-    }
-
-    private var subtitle: String {
-        var parts: [String] = []
-        if let plan = store.plan { parts.append(plan.capitalized + " plan") }
-        if let fetched = store.snapshot?.fetchedAt {
-            let age = store.now.timeIntervalSince(fetched)
-            parts.append(age < 90 ? "updated just now" : "updated \(Format.duration(age)) ago")
-        }
-        return parts.isEmpty ? "Reading your Claude Code login" : parts.joined(separator: ", ")
-    }
-
-    private func extraUsage(_ extra: ExtraUsage) -> some View {
-        HStack {
-            Text("Extra usage")
-                .font(.subheadline.weight(.medium))
-            Spacer()
-            if let used = extra.utilization {
-                Text("\(Format.percent(used)) of your monthly cap")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("On")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            Button {
+                showingSettings = true
+            } label: {
+                Image(systemName: "gearshape")
             }
+            .buttonStyle(.borderless)
+            .help("Settings")
         }
     }
+}
 
-    private var footer: some View {
-        HStack {
-            Toggle("Open at login", isOn: $launchAtLogin)
-                .toggleStyle(.checkbox)
-                .font(.caption)
-                .onChange(of: launchAtLogin) { _, enabled in
-                    do {
-                        if enabled {
-                            try SMAppService.mainApp.register()
-                        } else {
-                            try SMAppService.mainApp.unregister()
-                        }
-                    } catch {
-                        launchAtLogin = SMAppService.mainApp.status == .enabled
-                    }
+struct ProviderSection: View {
+    @EnvironmentObject private var store: UsageStore
+    let state: ProviderState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(state.id.name)
+                    .font(.subheadline.weight(.semibold))
+                if let plan = state.plan, !plan.isEmpty {
+                    Text(plan.capitalized)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-            Spacer()
-            Button("Copy raw response") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(store.rawResponse ?? "", forType: .string)
+                Spacer()
             }
-            .font(.caption)
-            .disabled(store.rawResponse == nil)
-            .help("Copies Anthropic's last usage reply. Handy when a limit looks wrong.")
-            Button("Quit") {
-                NSApplication.shared.terminate(nil)
+            switch state.access {
+            case .needed:
+                HStack {
+                    Text("Not connected. Point the app at your \(state.id.folderName) folder.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Connect") {
+                        store.connect(state.id)
+                    }
+                    .controlSize(.small)
+                }
+            case .granted:
+                ForEach(state.limits) { limit in
+                    LimitCard(limit: limit, pace: store.pace(for: limit), now: store.now)
+                }
+                if let note = state.note {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(state.limits.isEmpty ? Color.secondary : Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .font(.caption)
         }
     }
 }
@@ -122,13 +115,13 @@ struct LimitCard: View {
     let now: Date
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline) {
                 Text(limit.title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.callout.weight(.medium))
                 Spacer()
                 Text(Format.percent(limit.utilization))
-                    .font(.title3.weight(.semibold).monospacedDigit())
+                    .font(.body.weight(.semibold).monospacedDigit())
                     .foregroundStyle(tint)
             }
             PaceBar(value: limit.utilization, marker: showsMarker ? pace.expected : nil, tint: tint)
@@ -145,12 +138,13 @@ struct LimitCard: View {
                 .font(.caption)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(10)
+        .padding(8)
         .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var showsMarker: Bool {
-        limit.resetsAt != nil && limit.window != nil
+        guard let reset = limit.resetsAt else { return false }
+        return limit.window != nil && reset > now
     }
 
     private var resetText: String {
@@ -192,6 +186,9 @@ struct PaceBar: View {
         }
         .frame(height: 8)
         .help("The tick marks where an even pace would put you.")
+        .accessibilityElement()
+        .accessibilityLabel("Usage")
+        .accessibilityValue(Format.percent(value))
     }
 
     private func clamp(_ percent: Double) -> CGFloat {
@@ -200,26 +197,26 @@ struct PaceBar: View {
 }
 
 struct TokenSection: View {
-    @Binding var range: UsageStore.TokenRange
+    @Binding var range: TokenRange
     let summary: TokenSummary
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Tokens on this Mac")
+                Text("Tokens")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 Picker("Range", selection: $range) {
-                    ForEach(UsageStore.TokenRange.allCases) { option in
+                    ForEach(TokenRange.allCases) { option in
                         Text(option.rawValue).tag(option)
                     }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 180)
+                .frame(width: 200)
             }
             if summary.messages == 0 {
-                Text("Nothing logged in this window. Only Claude Code on this Mac shows up here.")
+                Text("Nothing logged in this window. Only tools running on this Mac show up here.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -254,6 +251,7 @@ struct TokenSection: View {
     private func row(_ name: String, _ counts: TokenCounts) -> some View {
         GridRow {
             Text(name)
+                .lineLimit(1)
             Text(Format.tokens(counts.input))
             Text(Format.tokens(counts.output))
             Text(Format.tokens(counts.cacheWrite))

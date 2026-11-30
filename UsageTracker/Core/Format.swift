@@ -31,10 +31,12 @@ enum Format {
         return "under 1m"
     }
 
-    /// "claude-fable-5-2" becomes "Fable 5.2". Unknown shapes come back mostly untouched.
+    /// "claude-fable-5-2" becomes "Fable 5.2". Anything else comes back untouched.
     static func modelName(_ raw: String) -> String {
+        // Other vendors' names (gpt-5.1-codex, gemini-3-pro) already read fine as they are.
         var parts = raw.lowercased().split(separator: "-").map(String.init)
-        if parts.first == "claude" { parts.removeFirst() }
+        guard parts.first == "claude" else { return raw }
+        parts.removeFirst()
         guard !parts.isEmpty else { return raw }
         let words = parts.filter { Int($0) == nil }
         let numbers = parts.filter { Int($0) != nil && $0.count < 5 }
@@ -68,5 +70,16 @@ enum DateParser {
         if let d = fractional.date(from: string) ?? plain.date(from: string) { return d }
         let stripped = string.replacingOccurrences(of: "\\.\\d+", with: "", options: .regularExpression)
         return plain.date(from: stripped)
+    }
+}
+
+enum HomeDirectory {
+    /// The user's actual home folder. Inside the App Sandbox, the usual Foundation calls
+    /// hand back the app's container instead, which is no use for finding other tools' logs.
+    static var real: URL {
+        if let entry = getpwuid(getuid()), let dir = entry.pointee.pw_dir {
+            return URL(fileURLWithPath: String(cString: dir), isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
     }
 }

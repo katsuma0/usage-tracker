@@ -1,4 +1,9 @@
+// Direct download builds only. The App Store build never touches another app's login.
+#if DIRECT_BUILD
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 enum UsageAPIError: Error, Equatable {
     case unauthorized
@@ -38,3 +43,4 @@ enum UsageAPI {
         }
     }
 }
+#endif

@@ -1,3 +1,5 @@
+// Direct download builds only. The App Store build never touches another app's login.
+#if DIRECT_BUILD
 import Foundation
 
 struct ClaudeCredentials: Equatable {
@@ -64,3 +66,4 @@ enum CredentialStore {
         return text.isEmpty ? nil : Data(text.utf8)
     }
 }
+#endif
